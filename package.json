@@ -1,0 +1,30 @@
+{
+  "name": "com.myunitypackage.appupdate",
+  "version": "1.0.0",
+  "displayName": "UnityPackage-AppUpdate",
+  "description": "Checks at launch whether a newer app version is available (Google Play In-App Updates, App Store lookup, optional backend version policy) and redirects the player to the store.",
+  "unity": "6000.0",
+  "dependencies": {},
+  "author": {
+    "name": "Alexandre Flanquart"
+  },
+  "contributors": [
+    {
+      "name": "Victor Simon"
+    }
+  ],
+  "samples": [
+    {
+      "displayName": "Basic",
+      "description": "Update prompt UI wired to AppUpdateChecker, with editor simulation.",
+      "path": "Samples~/Basic"
+    },
+    {
+      "displayName": "Firebase Policy",
+      "description": "Reads the version policy from Firestore (requires the Requests package) and feeds it to AppUpdateChecker.",
+      "path": "Samples~/FirebasePolicy"
+    }
+  ],
+  "documentationUrl": "https://github.com/AlexandreFlanquart/UnityPackage-AppUpdate/tree/main/Docs",
+  "changelogUrl": "https://github.com/AlexandreFlanquart/UnityPackage-AppUpdate/blob/main/CHANGELOG.md"
+}
