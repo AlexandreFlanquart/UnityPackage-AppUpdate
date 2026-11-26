@@ -1,0 +1,16 @@
+{
+    "name": "MyUnityPackage.AppUpdate",
+    "rootNamespace": "",
+    "references": [
+        "MyUnityPackage.Toolkit"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

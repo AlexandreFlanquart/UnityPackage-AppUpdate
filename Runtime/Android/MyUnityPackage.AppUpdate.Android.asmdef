@@ -1,0 +1,30 @@
+{
+    "name": "MyUnityPackage.AppUpdate.Android",
+    "rootNamespace": "",
+    "references": [
+        "MyUnityPackage.AppUpdate",
+        "MyUnityPackage.Toolkit",
+        "Google.Play.AppUpdate",
+        "Google.Play.Common"
+    ],
+    "includePlatforms": [
+        "Android",
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "MUP_PLAY_APPUPDATE"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.google.play.appupdate",
+            "expression": "",
+            "define": "MUP_PLAY_APPUPDATE"
+        }
+    ],
+    "noEngineReferences": false
+}

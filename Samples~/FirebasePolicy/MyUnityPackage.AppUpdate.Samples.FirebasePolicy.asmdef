@@ -1,0 +1,18 @@
+{
+    "name": "MyUnityPackage.AppUpdate.Samples.FirebasePolicy",
+    "rootNamespace": "",
+    "references": [
+        "MyUnityPackage.AppUpdate",
+        "MyUnityPackage.Requests",
+        "MyUnityPackage.Toolkit"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
