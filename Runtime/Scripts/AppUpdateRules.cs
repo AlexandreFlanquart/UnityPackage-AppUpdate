@@ -66,6 +66,18 @@ namespace MyUnityPackage.AppUpdate
             return treatAllAsRequired ? UpdateRequirement.Required : UpdateRequirement.Optional;
         }
 
+        /// <summary>
+        /// Tells whether the policy alone settles a check the store did not answer. A required update always wins;
+        /// an optional one gives way to <paramref name="blockIfCheckFails"/>, which stops the player anyway.
+        /// </summary>
+        /// <param name="requirement">Result of <see cref="Evaluate"/> with <c>storeUpdateAvailable</c> false.</param>
+        /// <param name="blockIfCheckFails">True when the game blocks the player after a failed check.</param>
+        public static bool IsSettledWithoutStore(UpdateRequirement requirement, bool blockIfCheckFails)
+        {
+            return requirement == UpdateRequirement.Required
+                   || (requirement == UpdateRequirement.Optional && !blockIfCheckFails);
+        }
+
         private static bool IsBelow(string installed, string target)
         {
             return !string.IsNullOrEmpty(target) && TryCompare(installed, target, out int result) && result < 0;

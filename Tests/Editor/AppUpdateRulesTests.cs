@@ -105,5 +105,15 @@ namespace MyUnityPackage.AppUpdate.Tests
             var policy = new UpdatePolicy("2.0.0", "");
             Assert.AreEqual(UpdateRequirement.Required, AppUpdateRules.Evaluate("1.9.0", policy, true, false));
         }
+
+        [TestCase(UpdateRequirement.Required, true, true)]
+        [TestCase(UpdateRequirement.Required, false, true)]
+        [TestCase(UpdateRequirement.Optional, true, false)]
+        [TestCase(UpdateRequirement.Optional, false, true)]
+        [TestCase(UpdateRequirement.None, false, false)]
+        public void IsSettledWithoutStore_RequiredAlwaysWins(UpdateRequirement requirement, bool blockIfCheckFails, bool expected)
+        {
+            Assert.AreEqual(expected, AppUpdateRules.IsSettledWithoutStore(requirement, blockIfCheckFails));
+        }
     }
 }

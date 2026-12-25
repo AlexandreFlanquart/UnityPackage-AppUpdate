@@ -36,7 +36,7 @@ namespace MyUnityPackage.AppUpdate
         [Tooltip("App Store storefront used by the iOS lookup (two-letter country code).")]
         [SerializeField] private string iosCountry = "fr";
 
-        [Tooltip("App Store numeric id (the digits after 'id' in the store URL). Fallback for OpenStore when the lookup finds nothing.")]
+        [Tooltip("App Store numeric id (the digits after 'id' in the store URL). Used by OpenStore when the lookup fails or finds nothing: fill it in as soon as you use a minimum version.")]
         [SerializeField] private string iosAppId;
 
         [Tooltip("Editor only: the result to simulate, because the store APIs do not answer inside the Editor.")]
@@ -44,8 +44,13 @@ namespace MyUnityPackage.AppUpdate
 
         private static IStoreUpdater _storeUpdater;
 
-        private UpdatePolicy _policy;
+        private UpdatePolicy? _suppliedPolicy;
         private string _iosStoreUrl;
+        private bool _isChecking;
+        private bool _isUpdating;
+
+        /// <summary>Replaces the store request in the EditMode tests, where frames do not advance.</summary>
+        internal Func<Awaitable<bool>> StoreQueryOverride;
 
         /// <summary>No update needed.</summary>
         public event Action UpToDate;
@@ -56,7 +61,10 @@ namespace MyUnityPackage.AppUpdate
         /// <summary>The player must update before playing.</summary>
         public event Action UpdateRequired;
 
-        /// <summary>The check failed. The argument is true when the game should block the player (see blockIfCheckFails).</summary>
+        /// <summary>
+        /// The store did not answer and the version policy alone does not call for an update.
+        /// The argument is true when the game should block the player (see blockIfCheckFails).
+        /// </summary>
         public event Action<bool> CheckFailed;
 
         /// <summary>Flexible update download progress, 0 to 1 (Android).</summary>
@@ -65,7 +73,7 @@ namespace MyUnityPackage.AppUpdate
         /// <summary>A flexible update is downloaded: offer <see cref="CompleteFlexibleUpdate"/> (Android).</summary>
         public event Action DownloadCompleted;
 
-        /// <summary>The player cancelled the store update dialog: show the update prompt again if it was required.</summary>
+        /// <summary>The player cancelled the update, or its download was interrupted: show the update prompt again if it was required.</summary>
         public event Action UpdateCanceled;
 
         /// <summary>Result of the last check.</summary>
@@ -83,11 +91,6 @@ namespace MyUnityPackage.AppUpdate
             _storeUpdater = updater;
         }
 
-        private void Awake()
-        {
-            _policy = defaultPolicy;
-        }
-
         private async void Start()
         {
             if (checkOnStart)
@@ -97,27 +100,57 @@ namespace MyUnityPackage.AppUpdate
         /// <summary>Replaces the version thresholds, typically with values read from a backend. Call before <see cref="CheckAsync"/>.</summary>
         public void SetPolicy(UpdatePolicy policy)
         {
-            _policy = policy;
+            _suppliedPolicy = policy;
             MUPLogger.Info($"AppUpdateChecker: policy set (minimum='{policy.MinimumVersion}', latest='{policy.LatestVersion}').", this);
         }
 
-        /// <summary>Runs the check and raises exactly one of <see cref="UpToDate"/>, <see cref="UpdateAvailable"/>, <see cref="UpdateRequired"/> or <see cref="CheckFailed"/>.</summary>
+        /// <summary>
+        /// Runs the check and raises exactly one of <see cref="UpToDate"/>, <see cref="UpdateAvailable"/>, <see cref="UpdateRequired"/> or <see cref="CheckFailed"/>.
+        /// Called while a check is running, it waits for that one, which raises the only event.
+        /// </summary>
         public async Awaitable CheckAsync()
         {
+            if (_isChecking)
+            {
+                while (_isChecking)
+                    await Awaitable.NextFrameAsync();
+                return;
+            }
+
             MUPLogger.Info($"AppUpdateChecker: checking (installed {Application.version}).", this);
 
-            UpdateRequirement requirement;
+            bool storeUpdateAvailable = false;
+            bool storeFailed = false;
+            _isChecking = true;
             try
             {
-                bool storeUpdateAvailable = await QueryStoreAsync();
-                requirement = AppUpdateRules.Evaluate(Application.version, _policy, storeUpdateAvailable, treatAllUpdatesAsRequired);
-                if (Application.isEditor)
-                    requirement = ApplyEditorSimulation(requirement);
+                storeUpdateAvailable = await (StoreQueryOverride != null ? StoreQueryOverride() : QueryStoreAsync());
             }
             catch (Exception ex)
             {
-                // A failed check never crashes the launch: the game decides through the blocking flag.
+                // A failed check never crashes the launch, and never hides an update the policy requires.
                 MUPLogger.Exception(ex, this);
+                storeFailed = true;
+            }
+            finally
+            {
+                // Released before the events, so that a handler can start a new check.
+                _isChecking = false;
+            }
+
+            // Destroyed while the store was answering, by a scene change for example.
+            if (this == null)
+                return;
+
+            UpdatePolicy policy = _suppliedPolicy ?? defaultPolicy;
+            WarnIfMinimumUnreadable(policy.MinimumVersion);
+
+            UpdateRequirement requirement = AppUpdateRules.Evaluate(Application.version, policy, storeUpdateAvailable, treatAllUpdatesAsRequired);
+            if (Application.isEditor)
+                requirement = ApplyEditorSimulation(requirement);
+
+            if (storeFailed && !AppUpdateRules.IsSettledWithoutStore(requirement, blockIfCheckFails))
+            {
                 Requirement = UpdateRequirement.None;
                 CheckFailed?.Invoke(blockIfCheckFails);
                 return;
@@ -209,6 +242,12 @@ namespace MyUnityPackage.AppUpdate
             }
         }
 
+        private void WarnIfMinimumUnreadable(string minimumVersion)
+        {
+            if (!string.IsNullOrEmpty(minimumVersion) && !AppUpdateRules.TryCompare(Application.version, minimumVersion, out _))
+                MUPLogger.Warning($"AppUpdateChecker: minimum version ignored, '{minimumVersion}' cannot be compared with the installed version '{Application.version}' (expected numbers and dots, like 1.2.0).", this);
+        }
+
         private UpdateRequirement ApplyEditorSimulation(UpdateRequirement computed)
         {
             switch (editorSimulation)
@@ -220,39 +259,44 @@ namespace MyUnityPackage.AppUpdate
             }
         }
 
-        private async void StartAndroidUpdate()
+        internal async void StartAndroidUpdate()
         {
+            // Google Play refuses a second flow while one runs, which would open the store page over the game.
+            if (_isUpdating)
+            {
+                MUPLogger.Info("AppUpdateChecker: update already running.", this);
+                return;
+            }
+
+            bool isImmediate = Requirement == UpdateRequirement.Required;
+            UpdateFlowResult result;
+            _isUpdating = true;
             try
             {
-                UpdateFlowResult result;
-                if (Requirement == UpdateRequirement.Required)
-                {
-                    result = await _storeUpdater.StartImmediateAsync();
-                }
-                else
-                {
-                    result = await _storeUpdater.StartFlexibleAsync(progress => DownloadProgress?.Invoke(progress));
-                    if (result == UpdateFlowResult.Completed)
-                    {
-                        DownloadCompleted?.Invoke();
-                        return;
-                    }
-                }
-
-                HandleFlowResult(result);
+                result = isImmediate
+                    ? await _storeUpdater.StartImmediateAsync()
+                    : await _storeUpdater.StartFlexibleAsync(ReportDownloadProgress);
             }
             catch (Exception ex)
             {
                 MUPLogger.Exception(ex, this);
-                OpenStore();
+                result = UpdateFlowResult.Failed;
             }
-        }
+            finally
+            {
+                _isUpdating = false;
+            }
 
-        private void HandleFlowResult(UpdateFlowResult result)
-        {
+            // Destroyed during the flow: a download goes on in Google Play, and the next check reports it.
+            if (this == null)
+                return;
+
             MUPLogger.Info($"AppUpdateChecker: store flow ended with {result}.", this);
             switch (result)
             {
+                case UpdateFlowResult.Completed:
+                    if (!isImmediate) DownloadCompleted?.Invoke();
+                    break;
                 case UpdateFlowResult.Canceled:
                     UpdateCanceled?.Invoke();
                     break;
@@ -261,6 +305,12 @@ namespace MyUnityPackage.AppUpdate
                     OpenStore();
                     break;
             }
+        }
+
+        private void ReportDownloadProgress(float progress)
+        {
+            if (this != null)
+                DownloadProgress?.Invoke(progress);
         }
 
         private string GetStoreUrl()
