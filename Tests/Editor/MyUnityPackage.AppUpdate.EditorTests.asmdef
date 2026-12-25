@@ -3,6 +3,8 @@
     "rootNamespace": "",
     "references": [
         "MyUnityPackage.AppUpdate",
+        "MyUnityPackage.AppUpdate.Android",
+        "Google.Play.AppUpdate",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
@@ -19,6 +21,12 @@
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS"
     ],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.google.play.appupdate",
+            "expression": "",
+            "define": "MUP_PLAY_APPUPDATE"
+        }
+    ],
     "noEngineReferences": false
 }

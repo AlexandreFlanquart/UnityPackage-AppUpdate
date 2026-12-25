@@ -9,7 +9,7 @@ namespace MyUnityPackage.AppUpdate
         /// <summary>The flow finished (immediate: the app restarts; flexible: the download is complete).</summary>
         Completed,
 
-        /// <summary>The player cancelled the store dialog.</summary>
+        /// <summary>The flow stopped before the end: the player cancelled it, or the download was interrupted.</summary>
         Canceled,
 
         /// <summary>The store refused this update type: fall back to opening the store page.</summary>

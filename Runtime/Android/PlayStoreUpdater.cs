@@ -11,7 +11,11 @@ namespace MyUnityPackage.AppUpdate
     /// </summary>
     public sealed class PlayStoreUpdater : IStoreUpdater
     {
+        private const float TimeoutSeconds = 10f;
+
         private AppUpdateManager _manager;
+
+        // Google Play accepts each AppUpdateInfo for one flow only: null once used.
         private AppUpdateInfo _info;
 
         /// <inheritdoc />
@@ -30,8 +34,13 @@ namespace MyUnityPackage.AppUpdate
             _manager ??= new AppUpdateManager();
 
             var operation = _manager.GetAppUpdateInfo();
+            float deadline = Time.realtimeSinceStartup + TimeoutSeconds;
             while (!operation.IsDone)
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    throw new TimeoutException($"Google Play did not answer within {TimeoutSeconds} seconds.");
                 await Awaitable.NextFrameAsync();
+            }
 
             if (!operation.IsSuccessful)
                 throw new InvalidOperationException($"Google Play GetAppUpdateInfo failed: {operation.Error}");
@@ -78,29 +87,53 @@ namespace MyUnityPackage.AppUpdate
 
         private async Awaitable<UpdateFlowResult> RunAsync(AppUpdateOptions options, Action<float> onProgress)
         {
-            if (_manager == null || _info == null || !_info.IsUpdateTypeAllowed(options))
+            // Second try after a cancelled flow, or first one after a failed check.
+            if (_info == null)
+                await IsUpdateAvailableAsync();
+
+            AppUpdateInfo info = _info;
+            _info = null;
+
+            if (!info.IsUpdateTypeAllowed(options))
             {
                 MUPLogger.Warning($"PlayStoreUpdater: {options.AppUpdateType} update not allowed.");
                 return UpdateFlowResult.NotAllowed;
             }
 
-            var request = _manager.StartUpdate(_info, options);
-            while (!request.IsDone)
+            var request = _manager.StartUpdate(info, options);
+
+            // A download cancelled from outside the game changes the status, but the plugin never ends the request.
+            while (!request.IsDone && !IsInterrupted(request.Status))
             {
                 onProgress?.Invoke(request.DownloadProgress);
                 await Awaitable.NextFrameAsync();
             }
+
+            // The manager still holds an interrupted request and would refuse the next one: the next try creates another.
+            if (!request.IsDone)
+                _manager = null;
 
             MUPLogger.Info($"PlayStoreUpdater: {options.AppUpdateType} flow ended (status={request.Status}, error={request.Error}).");
 
             if (request.Status == AppUpdateStatus.Downloaded)
                 FlexibleDownloaded = true;
 
-            switch (request.Error)
+            return ToFlowResult(request.Status, request.Error);
+        }
+
+        private static bool IsInterrupted(AppUpdateStatus status)
+        {
+            return status == AppUpdateStatus.Canceled || status == AppUpdateStatus.Failed;
+        }
+
+        internal static UpdateFlowResult ToFlowResult(AppUpdateStatus status, AppUpdateErrorCode error)
+        {
+            switch (error)
             {
                 case AppUpdateErrorCode.NoError:
                 case AppUpdateErrorCode.NoErrorPartiallyAllowed:
-                    return UpdateFlowResult.Completed;
+                    // The plugin gives no error code when a download is interrupted: only the status tells.
+                    return IsInterrupted(status) ? UpdateFlowResult.Canceled : UpdateFlowResult.Completed;
                 case AppUpdateErrorCode.ErrorUserCanceled:
                     return UpdateFlowResult.Canceled;
                 case AppUpdateErrorCode.ErrorUpdateNotAllowed:
