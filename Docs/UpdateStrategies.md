@@ -24,7 +24,7 @@ This package does not use the Play priority: it would make the behavior depend o
    - otherwise **Optional**.
 3. Otherwise **None**.
 
-Versions are dotted numbers; a missing segment counts as 0 (`1.4` equals `1.4.0`), and anything after `-` or `+` is ignored. A value that cannot be parsed is ignored.
+Versions are dotted numbers; a missing segment counts as 0 (`1.4` equals `1.4.0`), and anything after `-` or `+` is ignored. A value that cannot be parsed is ignored; for `minimumVersion`, the checker logs a warning.
 
 ### Strategy A: every update blocks
 
@@ -54,7 +54,8 @@ Flexible is not unsafe. The running game stays the old, intact version; Play dow
 
 Notes:
 
-- The player can press Back during an Immediate flow. The checker raises `UpdateCanceled`; show your required prompt again so the player cannot skip it.
+- The player can press Back during an Immediate flow. The checker raises `UpdateCanceled`; show your required prompt again so the player cannot skip it. The next `StartUpdate()` asks Play for a fresh answer, because Play accepts each one only once.
+- A Flexible download that is cancelled or cut raises `UpdateCanceled` too. The store page does not open over the game.
 - If an Immediate update was interrupted, Play reports it as in progress at the next launch and the checker treats it as available, so the flow resumes. Verify this on a device.
 - If Play refuses the requested type (`IsUpdateTypeAllowed` is false), the checker falls back to opening the Play Store page.
 - Without the Play plugin installed, Android relies on the policy only and `StartUpdate()` opens the store page.
@@ -66,11 +67,17 @@ The lookup (`https://itunes.apple.com/lookup?bundleId=...&country=...`) returns 
 - **Delay**: the answer can lag up to about 24 hours behind a release. Players may play the old version for a while. A backend `latestVersion` or `minimumVersion` removes the delay.
 - **Storefront**: pass the right `iosCountry`; a release that is not live in a country is not found there. A lookup with no result (app not yet published) means "no update", not an error.
 - **Unofficial**: Apple does not document this endpoint for version checks. Use it for detection, and use a policy from your own backend for enforcement.
-- **Redirect**: `itms-apps://apps.apple.com/app/id<trackId>`. The lookup supplies the id; `iosAppId` is the fallback.
+- **Redirect**: `itms-apps://apps.apple.com/app/id<trackId>`. The lookup supplies the id; `iosAppId` is the fallback, needed when a policy blocks the player while the lookup fails.
 
 ## When the check fails
 
-No network, store unreachable, or Play error: the checker raises `CheckFailed(blocking)` and never throws at launch. `blocking` mirrors `blockIfCheckFails`.
+No network, store unreachable, Play error, or no answer within 10 seconds: the checker never throws at launch, and still applies the policy.
+
+| The policy alone gives | `blockIfCheckFails` off | `blockIfCheckFails` on |
+|---|---|---|
+| **Required** | `UpdateRequired` | `UpdateRequired` |
+| **Optional** | `UpdateAvailable` | `CheckFailed(true)` |
+| **None** | `CheckFailed(false)` | `CheckFailed(true)` |
 
 - Game that works offline: leave it off and let the player continue.
 - Game that always needs the network: tick it and show a retry screen (the *Basic* sample does).

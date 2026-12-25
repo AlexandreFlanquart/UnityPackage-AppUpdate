@@ -47,10 +47,33 @@ public class UpdateFlow : MonoBehaviour
 
     private void OnEnable()
     {
-        checker.UpdateRequired += () => ShowPrompt(canDismiss: false);
-        checker.UpdateAvailable += () => ShowPrompt(canDismiss: true);
-        checker.CheckFailed += blocking => { if (blocking) ShowRetryScreen(); };
-        checker.UpdateCanceled += () => ShowPrompt(canDismiss: false);
+        checker.UpdateRequired += OnUpdateRequired;
+        checker.UpdateAvailable += OnUpdateAvailable;
+        checker.CheckFailed += OnCheckFailed;
+        checker.UpdateCanceled += OnUpdateCanceled;
+    }
+
+    private void OnDisable()
+    {
+        checker.UpdateRequired -= OnUpdateRequired;
+        checker.UpdateAvailable -= OnUpdateAvailable;
+        checker.CheckFailed -= OnCheckFailed;
+        checker.UpdateCanceled -= OnUpdateCanceled;
+    }
+
+    private void OnUpdateRequired() => ShowPrompt(canDismiss: false);
+
+    private void OnUpdateAvailable() => ShowPrompt(canDismiss: true);
+
+    private void OnCheckFailed(bool blocking)
+    {
+        if (blocking) ShowRetryScreen();
+    }
+
+    // A required update asks again; an optional one lets the player go on.
+    private void OnUpdateCanceled()
+    {
+        if (checker.Requirement == UpdateRequirement.Required) OnUpdateRequired();
     }
 
     // Wire the prompt's "Update" button to checker.StartUpdate().
@@ -59,25 +82,27 @@ public class UpdateFlow : MonoBehaviour
 
 With `checkOnStart` ticked, the check runs in `Start`. To load a policy from a backend first, untick it, call `SetPolicy(...)`, then `await checker.CheckAsync()` (see [FirebaseSetup](Docs/FirebaseSetup.md)).
 
+On Android, an optional update can take minutes to download. If the checker is destroyed meanwhile (scene change), the download goes on but `DownloadCompleted` is only raised by the next check, and a new checker cannot follow it: its `StartUpdate()` opens the store page. Keep the same checker alive (`DontDestroyOnLoad`) to offer the restart in the same session.
+
 ## Inspector
 
 | Field | Purpose |
 |---|---|
 | `checkOnStart` | Run the check in `Start`. |
 | `treatAllUpdatesAsRequired` | Any available update is `Required` (for example an always-online game). |
-| `blockIfCheckFails` | `CheckFailed` reports `blocking = true` when the store or network is unreachable. |
-| `defaultPolicy` | `minimumVersion` / `latestVersion` used until `SetPolicy` replaces them. Empty values are ignored. |
+| `blockIfCheckFails` | `CheckFailed` reports `blocking = true` when the store or network is unreachable. A required update still wins (see [UpdateStrategies](Docs/UpdateStrategies.md#when-the-check-fails)). |
+| `defaultPolicy` | `minimumVersion` / `latestVersion` used until `SetPolicy` replaces them. Empty values are ignored, and so is an unreadable minimum (`v1.2.0`), with a warning. |
 | `iosCountry` | Storefront of the iOS lookup (`fr`, `us`...). |
-| `iosAppId` | App Store numeric id, fallback for `OpenStore`. |
+| `iosAppId` | App Store numeric id, used by `OpenStore` when the lookup fails or finds nothing. Fill it in as soon as you use a minimum version: otherwise the "Update" button of a blocked player may open nothing. |
 | `editorSimulation` | Editor only: `UpToDate`, `Optional`, `Required`, `CheckFailed`. The store APIs do not answer in the Editor. |
 
 ## API
 
 | Member | Description |
 |---|---|
-| `Awaitable CheckAsync()` | Runs the check, raises one result event. |
+| `Awaitable CheckAsync()` | Runs the check, raises one result event. Called while a check is running, it waits for that one. |
 | `void SetPolicy(UpdatePolicy)` | Replaces the version thresholds. Call before `CheckAsync`. |
-| `void StartUpdate()` | Android + Play: `Required` runs the Immediate flow, `Optional` the Flexible one. Elsewhere opens the store. |
+| `void StartUpdate()` | Android + Play: `Required` runs the Immediate flow, `Optional` the Flexible one (ignored while an update runs). Elsewhere opens the store. |
 | `void CompleteFlexibleUpdate()` | Installs a downloaded flexible update; the app restarts. |
 | `void OpenStore()` | Opens the store page. |
 | `UpdateRequirement Requirement` | Result of the last check. |
@@ -88,17 +113,17 @@ With `checkOnStart` ticked, the check runs in `Start`. To load a policy from a b
 | `UpToDate` | No update needed. |
 | `UpdateAvailable` | `Optional` update. |
 | `UpdateRequired` | `Required` update. |
-| `CheckFailed(bool blocking)` | Store or network unreachable. |
+| `CheckFailed(bool blocking)` | Store or network unreachable, and the policy alone does not call for an update. |
 | `DownloadProgress(float)` | Flexible download, 0 to 1. |
 | `DownloadCompleted` | Flexible download finished (also raised at launch if a previous download waits). |
-| `UpdateCanceled` | The player dismissed the store dialog: show a required prompt again. |
+| `UpdateCanceled` | The player cancelled the update, or its download was interrupted: show a required prompt again. |
 
 ## Samples
 
 | Sample | Content |
 |---|---|
 | **Basic** | `UpdatePrompt` prefab and `AppUpdateSample` scene: required, optional, retry, download progress and restart. Use `editorSimulation` to try each state in the Editor. |
-| **Firebase Policy** | Loads `config/app` from Firestore with the Requests package and feeds `SetPolicy`. Import it only in projects that have Requests. |
+| **Firebase Policy** | Loads `config/app` from Firestore with the UserBackend package (repository `UnityPackage-Requests`) and feeds `SetPolicy`. Import it only in projects that have UserBackend. |
 
 ## Documentation
 
