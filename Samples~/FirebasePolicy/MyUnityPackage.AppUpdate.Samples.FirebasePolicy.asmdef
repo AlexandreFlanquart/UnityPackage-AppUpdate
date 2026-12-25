@@ -4,6 +4,7 @@
     "references": [
         "MyUnityPackage.AppUpdate",
         "MyUnityPackage.Requests",
+        "MyUnityPackage.Requests.Core",
         "MyUnityPackage.Toolkit"
     ],
     "includePlatforms": [],
